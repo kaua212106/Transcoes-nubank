@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Índice de Transações - Nubank</title>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+        body { background: #f3f4f6; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        h1 { font-size: 22px; margin-bottom: 20px; }
+
+        .upload-box { background: white; border: 2px solid #3b82f6; border-radius: 10px; padding: 30px; text-align: center; margin-bottom: 20px; }
+        .upload-box h3 { color: #3b82f6; margin-bottom: 10px; }
+        input[type="file"] { margin: 10px 0; font-size: 15px; max-width: 100%; }
+        #status { margin-top: 10px; font-weight: bold; font-size: 14px; color: #3b82f6; min-height: 18px; }
+        #status.ok { color: #16a34a; }
+        #status.erro { color: #dc2626; }
+
+        .filtros { background: white; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+        .topo-filtros { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        button { padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+        .btn-azul { background: #3b82f6; color: white; }
+        .btn-vermelho { background: #ef4444; color: white; }
+        .btn-verde { background: #16a34a; color: white; }
+        .btn-min { background: #e5e7eb; }
+        .busca { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin: 10px 0; font-size: 14px; }
+
+        .chaves-area { max-height: 200px; overflow-y: auto; transition: max-height 0.3s; }
+        .chaves-area.oculta { max-height: 0; overflow: hidden; }
+        .chaves { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+        .chave { padding: 6px 12px; border: 1px solid #ccc; border-radius: 16px; cursor: pointer; font-size: 13px; background: white; }
+        .chave.ativa { background: #3b82f6; color: white; border-color: #3b82f6; }
+
+        .linha-filtros { margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .linha-filtros .busca { flex: 1 1 220px; width: auto; margin: 0; }
+
+        .total { background: #e8fbef; padding: 15px; border-radius: 8px; margin: 15px 0; font-size: 16px; line-height: 1.8; }
+        .contador { font-size: 14px; color: #555; margin-bottom: 8px; }
+
+        .tops { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+        .top-box { background: white; border-radius: 10px; padding: 15px; }
+        .top-box h4 { margin-bottom: 8px; font-size: 15px; }
+        .top-box ol { padding-left: 20px; font-size: 13px; }
+        .top-box li { padding: 4px 0; border-bottom: 1px solid #f0f0f0; }
+        .top-box li span.v { float: right; font-weight: bold; margin-left: 10px; }
+        .top-box .nada { color: #888; font-size: 13px; }
+
+        .tabela-container { overflow-x: auto; border: 1px solid #ddd; border-radius: 8px; background: white; }
+        table { width: 100%; min-width: 600px; border-collapse: collapse; }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+        th { background: #f5f5f5; cursor: pointer; user-select: none; white-space: nowrap; }
+        th:hover { background: #e9ecef; }
+        .valor-neg { color: #dc2626; }
+        .valor-pos { color: #16a34a; }
+        select { padding: 8px; border-radius: 6px; border: 1px solid #ccc; }
+        .vazio { text-align: center; padding: 30px; color: #888; }
+
+        @media (max-width: 640px) {
+            body { padding: 10px; }
+            .tops { grid-template-columns: 1fr; }
+            .linha-filtros select, .linha-filtros button { flex: 1 1 45%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 Índice de Transações - Nubank</h1>
+
+        <div class="upload-box">
+            <h3>📁 Selecione seu(s) arquivo(s) CSV:</h3>
+            <p>Escolha um ou mais arquivos do Nubank</p>
+            <input type="file" id="meuArquivo" multiple accept=".csv">
+            <p style="font-size: 12px; color: #666; margin-top: 8px;">Selecione o arquivo e ele carregará automaticamente</p>
+            <div id="status"></div>
+        </div>
+
+        <div class="filtros" id="areaFiltros" style="display: none;">
+            <div class="topo-filtros">
+                <strong>🔍 Filtrar por Destino:</strong>
+                <button class="btn-min" id="btnMin" onclick="toggleMin()">− Minimizar</button>
+            </div>
+
+            <input type="text" class="busca" id="buscaDestino" placeholder="🔍 Pesquisar destino..." oninput="atualizarChaves()">
+
+            <div class="chaves-area" id="areaChaves">
+                <div class="chaves" id="listaChaves"></div>
+            </div>
+
+            <div class="linha-filtros">
+                <input type="text" class="busca" id="buscaLivre" placeholder="🔎 Busca livre (destino ou descrição)..." oninput="atualizarTabela()">
+                <select id="filtroTipo" onchange="atualizarTabela()">
+                    <option value="todos">Todas as transações</option>
+                    <option value="Recebido">📥 Apenas Recebido</option>
+                    <option value="Enviado">📤 Apenas Enviado</option>
+                </select>
+                <select id="filtroMes" onchange="atualizarTabela()">
+                    <option value="todos">📅 Todos os meses</option>
+                </select>
+            </div>
+
+            <div class="linha-filtros">
+                <button class="btn-azul" onclick="limparFiltros()">🔄 Limpar Filtros</button>
+                <button class="btn-verde" onclick="exportarCSV()">💾 Exportar CSV</button>
+                <button class="btn-vermelho" onclick="limparTudo()">🗑️ Reset</button>
+            </div>
+        </div>
+
+        <div class="total" id="areaTotal" style="display: none;"></div>
+
+        <div class="tops" id="areaTops" style="display: none;">
+            <div class="top-box"><h4>🏆 Maiores Entradas</h4><ol id="topEntradas"></ol></div>
+            <div class="top-box"><h4>🔻 Maiores Saídas</h4><ol id="topSaidas"></ol></div>
+        </div>
+
+        <div class="contador" id="contador"></div>
+
+        <div class="tabela-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th onclick="ordenarPor('data')" id="th-data">Data</th>
+                        <th onclick="ordenarPor('destino')" id="th-destino">Destino</th>
+                        <th onclick="ordenarPor('descricao')" id="th-descricao">Descrição</th>
+                        <th onclick="ordenarPor('valor')" id="th-valor">Valor</th>
+                        <th onclick="ordenarPor('tipo')" id="th-tipo">Tipo</th>
+                    </tr>
+                </thead>
+                <tbody id="corpoTabela">
+                    <tr><td colspan="5" class="vazio">Selecione um arquivo CSV acima para começar</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let transacoes = [];
+        let todosDestinos = [];
+        let destinosNormalizados = {}; // Mapeamento: nome original → nome limpo
+        let selecionados = new Set();
+        let minimizado = false;
+        let colunaOrdem = 'data';
+        let direcaoOrdem = 'desc'; // padrão: data decrescente
+        let dadosFiltrados = [];
+
+        const NOMES_MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+        const ESPECIAIS = ['RDB - Aplicação', 'RDB - Resgate', 'Compra no débito', 'Pagamento de conta', 'Pagamento de cartão'];
+
+        const inputArquivo = document.getElementById('meuArquivo');
+        inputArquivo.addEventListener('change', function(e) {
+            const arquivos = Array.from(e.target.files || []);
+            if (arquivos.length === 0) return;
+
+            const status = document.getElementById('status');
+            status.className = '';
+            status.textContent = `⏳ Processando ${arquivos.length} arquivo${arquivos.length > 1 ? 's' : ''}...`;
+
+            transacoes = [];
+            destinosNormalizados = {};
+            selecionados.clear();
+
+            const promessas = arquivos.map(arq => new Promise((resolve) => {
+                Papa.parse(arq, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: res => resolve(res.data),
+                    error: () => resolve([])
+                });
+            }));
+
+            Promise.all(promessas).then(listas => {
+                listas.forEach(linhas => linhas.forEach(linha => {
+                    const descBruta = linha['Descrição'] || linha['Descricao'] || '';
+                    if (!linha.Data || !linha.Valor) return;
+
+                    const valor = converterValor(linha.Valor);
+                    if (isNaN(valor)) return;
+
+                    const tipo = valor >= 0 ? 'Recebido' : 'Enviado';
+                    const destinoOriginal = pegarDestino(descBruta);
+                    const destinoLimpo = limparENomear(destinoOriginal);
+                    destinosNormalizados[destinoOriginal] = destinoLimpo;
+
+                    const dt = converterData(linha.Data);
+                    transacoes.push({
+                        data: linha.Data,
+                        dataOrdem: dt.ordem,
+                        mes: dt.mes,
+                        destinoOriginal: destinoOriginal,
+                        destino: destinoLimpo,
+                        descricao: descBruta,
+                        valor: Math.abs(valor),
+                        tipo: tipo
+                    });
+                }));
+
+                todosDestinos = [...new Set(transacoes.map(t => t.destino))].sort();
+                montarFiltroMeses();
+
+                if (transacoes.length === 0) {
+                    status.className = 'erro';
+                    status.textContent = '⚠️ Nenhuma transação encontrada. Verifique se o CSV tem as colunas Data, Descrição e Valor.';
+                    return;
+                }
+
+                document.getElementById('areaFiltros').style.display = 'block';
+                document.getElementById('areaTotal').style.display = 'block';
+                document.getElementById('areaTops').style.display = 'grid';
+
+                status.className = 'ok';
+                status.textContent = `✅ ${transacoes.length} transações carregadas!`;
+
+                atualizarChaves();
+                atualizarTabela();
+            });
+        });
+
+        // 🔢 Valor: aceita "-35.90", "-35,90" e "1.234,56"
+        function converterValor(v) {
+            let s = String(v).trim().replace(/[R$\s]/g, '');
+            if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+            else s = s.replace(',', '.');
+            return parseFloat(s);
+        }
+
+        // 📅 Data: aceita DD/MM/AAAA e AAAA-MM-DD
+        function converterData(d) {
+            const s = String(d).trim();
+            let dia, mes, ano, m;
+            if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) { dia = +m[1]; mes = +m[2]; ano = +m[3]; }
+            else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { ano = +m[1]; mes = +m[2]; dia = +m[3]; }
+            else return { ordem: 0, mes: '' };
+            return {
+                ordem: ano * 10000 + mes * 100 + dia,
+                mes: ano + '-' + String(mes).padStart(2, '0')
+            };
+        }
+
+        function montarFiltroMeses() {
+            const sel = document.getElementById('filtroMes');
+            const meses = [...new Set(transacoes.map(t => t.mes).filter(Boolean))].sort().reverse();
+            sel.innerHTML = '<option value="todos">📅 Todos os meses</option>' +
+                meses.map(m => {
+                    const [a, n] = m.split('-');
+                    return `<option value="${m}">${NOMES_MESES[+n - 1]}/${a}</option>`;
+                }).join('');
+        }
+
+        // 🧹 FUNÇÃO PRINCIPAL: Limpa e agrupa nomes parecidos
+        function limparENomear(nome) {
+            if (!nome || nome.trim() === '') return 'Sem informação';
+
+            // Casos especiais ficam intactos
+            if (ESPECIAIS.includes(nome.trim())) return nome.trim();
+
+            let limpo = nome.toUpperCase().trim();
+
+            // Remove CNPJ (00.000.000/0000-00)
+            limpo = limpo.replace(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g, ' ');
+            // Remove símbolos separadores
+            limpo = limpo.replace(/[-–—:•]/g, ' ');
+
+            // Remove sufixos jurídicos/genéricos (palavra inteira; frases longas primeiro)
+            const sufixos = [
+                'COMERCIO E SERVICOS', 'COMÉRCIO E SERVIÇOS', 'DO BRASIL', 'S/A',
+                'LTDA', 'EIRELI', 'SA', 'ME', 'BRASIL', 'BR', 'INTERNACIONAL', 'NACIONAL',
+                'TECNOLOGIA', 'COMERCIO', 'COMÉRCIO', 'SERVICOS', 'SERVIÇOS',
+                'PARTICIPACOES', 'PARTICIPAÇÕES', 'HOLDING', 'CIA', 'COMPANHIA', 'GRUPO'
+            ];
+            sufixos.forEach(s => {
+                const esc = s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+                const regex = new RegExp('(^|\\s)' + esc + '(?=\\s|$)', 'g');
+                limpo = limpo.replace(regex, ' ');
+            });
+
+            // Remove números/CPF mascarado no final
+            limpo = limpo.replace(/[\s\d.*]+$/g, '');
+            limpo = limpo.replace(/\s+/g, ' ').trim();
+
+            // Se ficou vazio, usa o original
+            if (limpo.length < 2) return nome.trim();
+
+            // Unifica pela base comum: PAGSEGURO ... → PAGSEGURO
+            const m = limpo.match(/^(PAGSEGURO|PAGBANK|MERCADO PAGO|MERCADOPAGO|IFOOD|UBER|99)\b/);
+            if (m) return m[1];
+
+            return limpo;
+        }
+
+        function pegarDestino(texto) {
+            if (!texto) return 'Sem informação';
+
+            // Casos específicos conhecidos
+            if (texto.includes('Aplicação RDB')) return 'RDB - Aplicação';
+            if (texto.includes('Resgate RDB')) return 'RDB - Resgate';
+            if (texto.includes('Compra no débito')) return 'Compra no débito';
+            if (texto.includes('Pagamento de conta')) return 'Pagamento de conta';
+            if (texto.includes('Pagamento de cartão')) return 'Pagamento de cartão';
+
+            let destino = texto;
+
+            // Padrão comum: "Tipo - Nome - detalhes"
+            if (texto.includes(' - ')) {
+                const partes = texto.split(' - ');
+                if (partes.length >= 2) {
+                    if (texto.includes('Pix') || texto.includes('Transferência')) destino = partes[1];
+                    else destino = partes[0];
+                }
+            }
+            return destino.trim();
+        }
+
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+        function brl(n) { return 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+
+        function atualizarChaves() {
+            const busca = document.getElementById('buscaDestino').value.toLowerCase();
+            const lista = document.getElementById('listaChaves');
+            lista.innerHTML = '';
+
+            const btnTodos = document.createElement('span');
+            btnTodos.className = 'chave' + (selecionados.size === 0 ? ' ativa' : '');
+            btnTodos.textContent = '✓ Todos';
+            btnTodos.onclick = () => { selecionados.clear(); atualizarChaves(); atualizarTabela(); };
+            lista.appendChild(btnTodos);
+
+            const filtrados = busca
+                ? todosDestinos.filter(d => d.toLowerCase().includes(busca))
+                : todosDestinos;
+
+            filtrados.forEach(dest => {
+                const chave = document.createElement('span');
+                chave.className = 'chave' + (selecionados.has(dest) ? ' ativa' : '');
+                chave.textContent = dest;
+                chave.onclick = () => {
+                    if (selecionados.has(dest)) selecionados.delete(dest);
+                    else selecionados.add(dest);
+                    atualizarChaves();
+                    atualizarTabela();
+                };
+                lista.appendChild(chave);
+            });
+        }
+
+        function toggleMin() {
+            minimizado = !minimizado;
+            document.getElementById('areaChaves').classList.toggle('oculta');
+            document.getElementById('btnMin').innerHTML = minimizado ? '⊕ Mostrar' : '− Minimizar';
+        }
+
+        function ordenarPor(coluna) {
+            if (colunaOrdem === coluna) direcaoOrdem = direcaoOrdem === 'asc' ? 'desc' : 'asc';
+            else { colunaOrdem = coluna; direcaoOrdem = (coluna === 'data' || coluna === 'valor') ? 'desc' : 'asc'; }
+            atualizarTabela();
+        }
+
+        function ordenar(dados) {
+            const dir = direcaoOrdem === 'asc' ? 1 : -1;
+            return dados.sort((a, b) => {
+                let r;
+                if (colunaOrdem === 'data') r = a.dataOrdem - b.dataOrdem;
+                else if (colunaOrdem === 'valor') r = a.valor - b.valor;
+                else r = String(a[colunaOrdem]).localeCompare(String(b[colunaOrdem]), 'pt-BR');
+                return r * dir;
+            });
+        }
+
+        function filtrar() {
+            const tipo = document.getElementById('filtroTipo').value;
+            const mes = document.getElementById('filtroMes').value;
+            const busca = document.getElementById('buscaLivre').value.trim().toLowerCase();
+            let dados = [...transacoes];
+
+            if (selecionados.size > 0) dados = dados.filter(t => selecionados.has(t.destino));
+            if (tipo !== 'todos') dados = dados.filter(t => t.tipo === tipo);
+            if (mes !== 'todos') dados = dados.filter(t => t.mes === mes);
+            if (busca) dados = dados.filter(t =>
+                t.destino.toLowerCase().includes(busca) || t.descricao.toLowerCase().includes(busca));
+            return dados;
+        }
+
+        function listaTop(id, dados, tipo) {
+            const top = dados.filter(t => t.tipo === tipo).sort((a, b) => b.valor - a.valor).slice(0, 5);
+            const el = document.getElementById(id);
+            el.innerHTML = top.length === 0
+                ? '<span class="nada">Sem dados</span>'
+                : top.map(t => `<li><span class="v ${tipo === 'Enviado' ? 'valor-neg' : 'valor-pos'}">${brl(t.valor)}</span>${esc(t.destino)} <small style="color:#888">(${esc(t.data)})</small></li>`).join('');
+        }
+
+        function atualizarSetas() {
+            ['data','destino','descricao','valor','tipo'].forEach(c => {
+                const th = document.getElementById('th-' + c);
+                const nomes = { data: 'Data', destino: 'Destino', descricao: 'Descrição', valor: 'Valor', tipo: 'Tipo' };
+                th.textContent = nomes[c] + (colunaOrdem === c ? (direcaoOrdem === 'asc' ? ' ▲' : ' ▼') : '');
+            });
+        }
+
+        function atualizarTabela() {
+            let dados = ordenar(filtrar());
+            dadosFiltrados = dados;
+            atualizarSetas();
+
+            let totalEnviado = 0, totalRecebido = 0;
+            const corpo = document.getElementById('corpoTabela');
+            const frag = [];
+
+            dados.forEach(t => {
+                if (t.tipo === 'Enviado') totalEnviado += t.valor;
+                else totalRecebido += t.valor;
+
+                frag.push(`<tr>
+                    <td>${esc(t.data)}</td>
+                    <td><strong>${esc(t.destino)}</strong></td>
+                    <td style="font-size:13px; color:#666;">${esc(t.descricao)}</td>
+                    <td class="${t.tipo === 'Enviado' ? 'valor-neg' : 'valor-pos'}">${brl(t.valor)}</td>
+                    <td>${t.tipo}</td>
+                </tr>`);
+            });
+
+            corpo.innerHTML = dados.length === 0
+                ? '<tr><td colspan="5" class="vazio">Nenhuma transação encontrada</td></tr>'
+                : frag.join('');
+
+            document.getElementById('areaTotal').innerHTML = `
+                📥 Recebido: <strong style="color:#16a34a">${brl(totalRecebido)}</strong>
+                &nbsp;|&nbsp; 📤 Enviado: <strong style="color:#dc2626">${brl(totalEnviado)}</strong>
+                &nbsp;|&nbsp; 💰 Saldo: <strong style="color:#3b82f6">${brl(totalRecebido - totalEnviado)}</strong>
+                &nbsp;|&nbsp; 🔢 Transações: <strong>${dados.length}</strong>
+            `;
+            document.getElementById('contador').textContent =
+                `Exibindo ${dados.length} de ${transacoes.length} transações`;
+
+            listaTop('topEntradas', dados, 'Recebido');
+            listaTop('topSaidas', dados, 'Enviado');
+        }
+
+        function exportarCSV() {
+            if (dadosFiltrados.length === 0) { alert('Nenhuma transação para exportar.'); return; }
+            const linhas = dadosFiltrados.map(t => ({
+                Data: t.data,
+                Destino: t.destino,
+                'Descrição': t.descricao,
+                Valor: (t.tipo === 'Enviado' ? '-' : '') + t.valor.toFixed(2).replace('.', ','),
+                Tipo: t.tipo
+            }));
+            const csv = '\uFEFF' + Papa.unparse(linhas, { delimiter: ';' });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'transacoes_filtradas.csv';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function limparFiltros() {
+            selecionados.clear();
+            document.getElementById('buscaDestino').value = '';
+            document.getElementById('buscaLivre').value = '';
+            document.getElementById('filtroTipo').value = 'todos';
+            document.getElementById('filtroMes').value = 'todos';
+            atualizarChaves();
+            atualizarTabela();
+        }
+
+        function limparTudo() {
+            transacoes = [];
+            todosDestinos = [];
+            destinosNormalizados = {};
+            dadosFiltrados = [];
+            selecionados.clear();
+            colunaOrdem = 'data';
+            direcaoOrdem = 'desc';
+            inputArquivo.value = '';
+            document.getElementById('buscaDestino').value = '';
+            document.getElementById('buscaLivre').value = '';
+            document.getElementById('filtroTipo').value = 'todos';
+            document.getElementById('filtroMes').innerHTML = '<option value="todos">📅 Todos os meses</option>';
+            document.getElementById('areaFiltros').style.display = 'none';
+            document.getElementById('areaTotal').style.display = 'none';
+            document.getElementById('areaTops').style.display = 'none';
+            document.getElementById('contador').textContent = '';
+            document.getElementById('status').textContent = '';
+            document.getElementById('corpoTabela').innerHTML = '<tr><td colspan="5" class="vazio">Selecione um arquivo CSV acima para começar</td></tr>';
+            atualizarSetas();
+        }
+    </script>
+</body>
+</html>
